@@ -1,22 +1,35 @@
+"""
+File: osc-stream-viewer.py
+Author: Jesse Cogswell
+Date Created: 8/3/2025
+Version: 1.0.0
+Revisions:
+
+Description:
+Opens a TKinter GUI allowing user to connect to an OSC source using UDP and monitor incoming OSC messages
+"""
+
 from pythonosc.osc_server import AsyncIOOSCUDPServer
 from pythonosc.dispatcher import Dispatcher
 import asyncio
 import tkinter as tk
 from tkinter import scrolledtext
 
-def main():
-    loop = asyncio.get_event_loop()
+async def main():
     root = tk.Tk()
-    viewer = OSCViewer(root, loop)
-    loop.run_forever()
+    viewer = OSCViewer(root)
+    task1 = viewer.loop.create_task(viewer.tk_loop())
+    viewer.tasks.append(task1)
+    await task1
 
 class OSCViewer:
-    def __init__(self, root, loop):
+    def __init__(self, root):
         self.__class__.active = False
+        self.gui = True
         self.__class__.ip_address = "127.0.0.1"
         self.__class__.port = 8001
         self.root = root
-        self.loop = loop
+        self.loop = asyncio.get_running_loop()
         self.tasks = []
 
         self.root.title("OSC Stream Viewer")
@@ -28,9 +41,9 @@ class OSCViewer:
 
         self.dispatcher = Dispatcher()
         self.dispatcher.map("*", self.filter_handler)
-        self.tasks.append(self.loop.create_task(self.tk_loop()))
     
     def create_widgets(self):
+        # Create and grid Main frame
         self.frame = tk.LabelFrame(self.root, height=200, width = 200, relief="ridge", text="OSC Stream", bg="gray7", fg="ghost white")
         self.frame.grid(row=0, column=0, padx=10, pady=10, sticky=tk.N + tk.W + tk.E + tk.S)
         self.text_box = scrolledtext.ScrolledText(self.frame, bg="gray10", fg="light gray", height=20, width=80, relief="groove", borderwidth=2, state="disabled", wrap="none")
@@ -38,6 +51,7 @@ class OSCViewer:
         self.frame.grid_columnconfigure(0, weight=1)
         self.frame.grid_rowconfigure(0, weight=1)
 
+        #Create and grid control subframe
         self.control_frame = tk.Frame(self.root, relief="flat", bg="gray7")
         self.control_frame.grid(row=1,column=0, sticky=tk.W)
         self.entry_frame = tk.Frame(self.control_frame, relief="flat", bg="gray7")
@@ -91,21 +105,19 @@ class OSCViewer:
         self.text_box.see("end")
     
     def close_window(self):
-        for task in self.tasks:
-            task.cancel()
-        self.loop.stop()
-        self.root.destroy()
+        self.active = False
+        self.gui = False
         print("Closing OSC Stream Viewer")
 
     async def tk_loop(self):
         print("Starting OSC Stream Viewer")
-        while True:
+        while self.gui:
             self.root.update()
             await asyncio.sleep(1 / 20)
     
     async def osc_loop(self):
         while self.active:
-            await asyncio.sleep(1 / 20)
+           await asyncio.sleep(1 / 20)
     
     async def init_main(self):
         print(f"Listening on {self.ip_address}: {self.port}")
@@ -121,4 +133,4 @@ class OSCViewer:
             self.add_text(f"{address}: {args}")    
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())

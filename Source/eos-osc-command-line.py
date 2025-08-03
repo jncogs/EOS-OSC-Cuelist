@@ -1,31 +1,44 @@
+"""
+File: eos-osc-command-line.py
+Author: Jesse Cogswell
+Date Created: 8/3/2025
+Version 1.0.0
+Revisions:
+
+Description:
+Opens a TKinter GUI allowing user to connect to an ETC Eos console with OSC using UDP and read the full OSC stream as well as send Eos OSC strings
+"""
+
 from pythonosc.osc_server import AsyncIOOSCUDPServer
 from pythonosc.dispatcher import Dispatcher
-from pythonosc.udp_client import UDPClient, SimpleUDPClient
+from pythonosc.udp_client import SimpleUDPClient
 import asyncio
-import socket
 import tkinter as tk
 from tkinter import scrolledtext
 
-def main():
+async def main():
     loop = asyncio.get_event_loop()
     root = tk.Tk()
-    command_line = OSCCommandLine(root, loop)
-    loop.run_forever()
+    command_line = OSCCommandLine(root)
+    task1 = command_line.loop.create_task(command_line.tk_loop())
+    command_line.tasks.append(task1)
+    await task1
 
 class OSCCommandLine:
-    def __init__(self, root, loop):
+    def __init__(self, root):
         self.active = False
+        self.gui = True
         self.ip_address = "127.0.0.1"
         self.rx_port = 8001
         self.tx_port = 8000
         self.interval = 1 / 20
         self.root = root
-        self.loop = loop
+        self.loop = asyncio.get_running_loop()
         self.tasks = []
         self.last_command = ""
 
         self.root.title("Eos OSC Command Line")
-        self.root.columnconfigure(0, weight=2)
+        self.root.columnconfigure(0, weight=10)
         self.root.columnconfigure(1, weight=1)
         self.root.rowconfigure(0, weight=1)
         self.root.configure(bg="gray7")
@@ -37,7 +50,7 @@ class OSCCommandLine:
         self.stream_dispatch.map("/eos/out/get/*", self.get_filter_handler)
         self.stream_dispatch.map("/eos/out/notify/*", self.notify_filter_handler)
 
-        self.tasks.append(self.loop.create_task(self.tk_loop()))
+        #self.tasks.append(self.loop.new_event_loop(self.tk_loop()))
     
     def create_widgets(self):
         self.left_frame = tk.Frame(self.root, bg="gray7")
@@ -67,7 +80,7 @@ class OSCCommandLine:
         self.command_entry.bind("<Up>", self.on_command_up)
 
         self.stream_frame = tk.LabelFrame(self.right_frame, height=200, width=200, relief="ridge", text="OSC Stream", bg="gray7", fg="ghost white")
-        self.stream_window = scrolledtext.ScrolledText(self.stream_frame, bg="gray10", fg="light gray", height=20, width=80, relief="groove", borderwidth=2, state="disabled")
+        self.stream_window = scrolledtext.ScrolledText(self.stream_frame, bg="gray10", fg="light gray", height=20, width=60, relief="groove", borderwidth=2, state="disabled")
         self.settings_frame = tk.LabelFrame(self.right_frame, height=200, width=200, relief="ridge", text="Eos Settings", bg="gray7", fg="ghost white")
         self.entry_frame = tk.Frame(self.settings_frame, bg="gray7")
         self.stream_frame.grid(row=0, column=0, padx=10, pady=10, sticky=tk.N + tk.W + tk.E + tk.S)
@@ -153,24 +166,26 @@ class OSCCommandLine:
     def on_command_enter(self, event):
         text = self.command_entry.get()
         self.last_command = text
-        text_split = text.split("\\")
+        text_split = text.split(" ")
         address = text_split[0]
         address.strip()
         if len(text_split) > 1:
             arg_str = text_split[1]
             arg_str.strip()
-            args = arg_str.split(",")
+            args = arg_str.split("|")
             for i in range(len(args)):
                 arg = args[i]
-                arg_split = arg.split("<")
+                arg_split = arg.split("\\")
                 arg_type = arg_split[0]
                 arg_value = arg_split[1]
-                arg_value = arg_value.strip(">")
-                if arg_type == "i":
-                    args[i] = int(arg_value)
-                else:
-                    args[i] = arg_value
-            print(args)
+
+                match (arg_type):
+                    case ("i"):
+                        args[i] = int(arg_value)
+                    case ("f"):
+                        args[i] = float(arg_value)
+                    case __:
+                        args[i] = arg_value
         else:
             args = None
         print(f"Sending on {self.ip_address}: {self.tx_port}: {address} | {args}")
@@ -180,15 +195,13 @@ class OSCCommandLine:
         self.command_entry.delete(0, tk.END)
     
     def close_window(self):
-        for task in self.tasks:
-            task.cancel()
-        self.loop.stop()
-        self.root.destroy()
+        self.gui = False
+        self.active = False
         print("Closing Eos OSC Command Line")
 
     async def tk_loop(self):
         print("Starting Eos OSC Command Line")
-        while True:
+        while self.gui:
             self.root.update()
             await asyncio.sleep(self.interval)
     
@@ -198,12 +211,12 @@ class OSCCommandLine:
     
     async def init_main(self):
         print(f"Listening on {self.ip_address}: {self.rx_port}")
-        stream_server = AsyncIOOSCUDPServer((self.ip_address, self.rx_port), self.stream_dispatch, asyncio.get_event_loop())
-
-        stream_transport, stream_protocol = await stream_server.create_serve_endpoint()
+        server = AsyncIOOSCUDPServer((self.ip_address, self.rx_port), self.stream_dispatch, asyncio.get_event_loop())
+        transport, stream_protocol = await server.create_serve_endpoint()
+        
         await self.stream_loop()
         
-        stream_transport.close()
+        transport.close()
         
     
     def stream_filter_handler(self, address, *args):
@@ -219,4 +232,4 @@ class OSCCommandLine:
             self.add_output_text(f"{address}: {args}")
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())
