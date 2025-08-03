@@ -14,7 +14,7 @@ from pythonosc.dispatcher import Dispatcher
 from pythonosc.udp_client import SimpleUDPClient
 import asyncio
 import tkinter as tk
-from tkinter import scrolledtext
+from tkinter import scrolledtext, ttk
 
 async def main():
     loop = asyncio.get_event_loop()
@@ -36,6 +36,8 @@ class OSCCommandLine:
         self.loop = asyncio.get_running_loop()
         self.tasks = []
         self.last_command = ""
+        self.command_var = tk.StringVar()
+        self.command_values = []
 
         self.root.title("Eos OSC Command Line")
         self.root.columnconfigure(0, weight=10)
@@ -43,14 +45,17 @@ class OSCCommandLine:
         self.root.rowconfigure(0, weight=1)
         self.root.configure(bg="gray7")
         self.root.protocol("WM_DELETE_WINDOW", self.close_window)
+
+        style = ttk.Style()
+        style.theme_use("default")
+        style.configure("active.TCombobox", fieldbackground="gray10", foreground="ghost white", background="gray10", arrowcolor="ghost white", insertcolor="light gray")
+        style.configure("disable.TCombobox", fieldbackground="gray7", foreground="dim gray", background="gray7", arrowcolor="ghost white", insertcolor="dim gray")
         self.create_widgets()
 
         self.stream_dispatch = Dispatcher()
         self.stream_dispatch.map("*", self.stream_filter_handler)
         self.stream_dispatch.map("/eos/out/get/*", self.get_filter_handler)
         self.stream_dispatch.map("/eos/out/notify/*", self.notify_filter_handler)
-
-        #self.tasks.append(self.loop.new_event_loop(self.tk_loop()))
     
     def create_widgets(self):
         self.left_frame = tk.Frame(self.root, bg="gray7")
@@ -65,15 +70,17 @@ class OSCCommandLine:
         self.output_frame = tk.LabelFrame(self.left_frame, height=200, width=200, relief="ridge", text="Eos Output", bg="gray7", fg="ghost white")
         self.output_window = scrolledtext.ScrolledText(self.output_frame, bg="gray10", fg="light gray", height=20, width=100, relief="groove", borderwidth=2, state="disabled")
         self.command_frame = tk.Frame(self.left_frame, bg="gray7")
-        self.output_frame.grid(row=0, column=0, padx=10, pady=10, sticky=tk.N + tk.W + tk.E + tk.S)
+        self.output_frame.grid(row=0, column=0, padx=5, pady=5, sticky=tk.N + tk.W + tk.E + tk.S)
         self.output_window.grid(row=0, column=0, padx=5, pady=5, sticky=tk.N + tk.W + tk.E + tk.S)
         self.command_frame.grid(row=1, column=0, padx=5, pady=5, sticky=tk.W + tk.E)
         self.output_frame.grid_columnconfigure(0, weight=1)
         self.output_frame.grid_rowconfigure(0, weight=1)
         self.command_frame.grid_columnconfigure(1, weight=1)
 
-        self.command_label = tk.Label(self.command_frame, text="OSC Command Line: ", fg="ghost white", bg="gray7")
-        self.command_entry = tk.Entry(self.command_frame, bg="gray10", fg="ghost white", disabledbackground="gray7", disabledforeground="dim gray", insertbackground="gray")
+        self.command_label = tk.Label(self.command_frame, text="OSC Command Line: /eos/", fg="ghost white", bg="gray7")
+        self.command_label.option_add("*TCombobox*Listbox.background", "gray10")
+        self.command_label.option_add("*TCombobox*Listbox.foreground", "ghost white")
+        self.command_entry = ttk.Combobox(self.command_frame, textvariable=self.command_var, values=self.command_values, style="disable.TCombobox")
         self.command_label.grid(row=0, column=0)
         self.command_entry.grid(row=0, column=1, sticky=tk.E + tk.W)
         self.command_entry.bind("<Return>", self.on_command_enter)
@@ -81,9 +88,9 @@ class OSCCommandLine:
 
         self.stream_frame = tk.LabelFrame(self.right_frame, height=200, width=200, relief="ridge", text="OSC Stream", bg="gray7", fg="ghost white")
         self.stream_window = scrolledtext.ScrolledText(self.stream_frame, bg="gray10", fg="light gray", height=20, width=60, relief="groove", borderwidth=2, state="disabled")
-        self.settings_frame = tk.LabelFrame(self.right_frame, height=200, width=200, relief="ridge", text="Eos Settings", bg="gray7", fg="ghost white")
+        self.settings_frame = tk.LabelFrame(self.right_frame, height=200, width=200, relief="ridge", text="Network Settings", bg="gray7", fg="ghost white")
         self.entry_frame = tk.Frame(self.settings_frame, bg="gray7")
-        self.stream_frame.grid(row=0, column=0, padx=10, pady=10, sticky=tk.N + tk.W + tk.E + tk.S)
+        self.stream_frame.grid(row=0, column=0, padx=5, pady=5, sticky=tk.N + tk.W + tk.E + tk.S)
         self.stream_window.grid(row=0, column=0, padx=5, pady=5, sticky=tk.N + tk.W + tk.E + tk.S)
         self.settings_frame.grid(row=1, column=0, padx=5, pady=5, sticky=tk.W +tk.E)
         self.entry_frame.grid(row=0, column=0, sticky=tk.W + tk.E)
@@ -101,7 +108,7 @@ class OSCCommandLine:
         self.ip_entry.insert(0, self.ip_address)
         self.rx_port_entry.insert(0, self.rx_port)
         self.tx_port_entry.insert(0, self.tx_port)
-        self.ip_label.grid(row=0, column=0, padx=5, pady=5, sticky=tk.E)
+        self.ip_label.grid(row=0, column=0, padx=5, sticky=tk.E)
         self.rx_port_label.grid(row=1, column=0, padx=5, pady=5, sticky=tk.E)
         self.tx_port_label.grid(row=2, column=0, padx=5, sticky=tk.E)
         self.ip_entry.grid(row=0, column=1, padx=5, sticky=tk.W + tk.E)
@@ -124,7 +131,7 @@ class OSCCommandLine:
             self.rx_port_entry.configure(state=tk.NORMAL)
             self.tx_port_entry.configure(state=tk.NORMAL)
             self.command_entry.delete(0, tk.END)
-            self.command_entry.configure(state=tk.DISABLED)
+            self.command_entry.configure(style="disable.TCombobox")
         else:
             try:
                 self.ip_address = self.ip_entry.get()
@@ -139,7 +146,7 @@ class OSCCommandLine:
                 self.ip_entry.configure(state=tk.DISABLED)
                 self.rx_port_entry.configure(state=tk.DISABLED)
                 self.tx_port_entry.configure(state=tk.DISABLED)
-                self.command_entry.configure(state=tk.NORMAL)
+                self.command_entry.configure(style="active.TCombobox")
                 self.command_entry.focus_set()
 
                 self.tasks.append(self.loop.create_task(self.init_main()))
@@ -164,33 +171,38 @@ class OSCCommandLine:
         self.command_entry.insert(0, self.last_command)
     
     def on_command_enter(self, event):
-        text = self.command_entry.get()
-        self.last_command = text
-        text_split = text.split(" ")
-        address = text_split[0]
-        address.strip()
-        if len(text_split) > 1:
-            arg_str = text_split[1]
-            arg_str.strip()
-            args = arg_str.split("|")
-            for i in range(len(args)):
-                arg = args[i]
-                arg_split = arg.split("\\")
-                arg_type = arg_split[0]
-                arg_value = arg_split[1]
+        if self.active:
+            text = f"/eos/{self.command_entry.get()}"
+            self.last_command = self.command_entry.get()
+            if self.last_command not in self.command_values:
+                self.command_values.append(self.last_command)
+                self.command_entry.configure(values=self.command_values)
+            text_split = text.split("=", maxsplit=1)
+            address = text_split[0]
+            address.strip()
+            if len(text_split) > 1:
+                arg_str = text_split[1]
+                arg_str.strip()
+                args = arg_str.split("|")
+                for i in range(len(args)):
+                    arg = args[i]
+                    arg_split = arg.split("\\")
+                    arg_type = arg_split[0]
+                    arg_value = arg_split[1]
 
-                match (arg_type):
-                    case ("i"):
-                        args[i] = int(arg_value)
-                    case ("f"):
-                        args[i] = float(arg_value)
-                    case __:
-                        args[i] = arg_value
-        else:
-            args = None
-        print(f"Sending on {self.ip_address}: {self.tx_port}: {address} | {args}")
-        client = SimpleUDPClient(self.ip_address, self.tx_port)
-        client.send_message(address, args)
+                    match (arg_type):
+                        case ("i"):
+                            args[i] = int(arg_value)
+                        case ("f"):
+                            args[i] = float(arg_value)
+                        case __:
+                            args[i] = arg_value
+            else:
+                args = None
+            print(f"Sending on {self.ip_address}: {self.tx_port}: {address} | {args}")
+            self.add_stream_text(f"TX {address}: {args}")
+            client = SimpleUDPClient(self.ip_address, self.tx_port)
+            client.send_message(address, args)
 
         self.command_entry.delete(0, tk.END)
     
@@ -218,10 +230,9 @@ class OSCCommandLine:
         
         transport.close()
         
-    
     def stream_filter_handler(self, address, *args):
         if self.active:
-            self.add_stream_text(f"{address}: {args}")
+            self.add_stream_text(f"RX {address}: {args}")
     
     def get_filter_handler(self, address, *args):
         if self.active:
