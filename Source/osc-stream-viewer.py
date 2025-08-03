@@ -2,13 +2,12 @@ from pythonosc.osc_server import AsyncIOOSCUDPServer
 from pythonosc.dispatcher import Dispatcher
 import asyncio
 import tkinter as tk
-from tkinter import ttk
 from tkinter import scrolledtext
 
 def main():
     loop = asyncio.get_event_loop()
     root = tk.Tk()
-    program = OSCViewer(root, loop)
+    viewer = OSCViewer(root, loop)
     loop.run_forever()
 
 class OSCViewer:
@@ -109,7 +108,7 @@ class OSCViewer:
             await asyncio.sleep(1 / 20)
     
     async def init_main(self):
-        print(f"Listening on {self.ip_address}, {self.port}")
+        print(f"Listening on {self.ip_address}: {self.port}")
         server = AsyncIOOSCUDPServer((self.ip_address, self.port), self.dispatcher, asyncio.get_event_loop())
         transport, protocol = await server.create_serve_endpoint()
 
