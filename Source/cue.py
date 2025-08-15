@@ -46,9 +46,6 @@ class Cue:
 
         self.parts = {}
 
-    def move_cue(self, new_cue):
-        self.num = new_cue
-
     def add_part(self, index, part):
         self.parts[index] = part
     

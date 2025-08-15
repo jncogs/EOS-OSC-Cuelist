@@ -22,6 +22,11 @@ async def main():
     loop = asyncio.get_event_loop()
     root = tk.Tk()
     command_line = OSCCuelist(root)
+    root.bind("<Alt-c>", lambda event: command_line.toggle_connect())
+    root.bind("<Alt-g>", lambda event: command_line.get_cues())
+    root.bind("<Alt-f>", lambda event: command_line.toggle_follow())
+    root.bind("<Alt-s>", lambda event: command_line.toggle_subscribe())
+
     task1 = command_line.loop.create_task(command_line.tk_loop())
     command_line.tasks.append(task1)
     await task1
@@ -78,7 +83,7 @@ class OSCCuelist:
         self.stream_dispatch = Dispatcher()
         self.stream_dispatch.map("*", self.stream_filter_handler)
         self.stream_dispatch.map("/eos/out/get/*", self.get_filter_handler)
-        self.stream_dispatch.map("/eos/out/notify/*", self.notify_filter_handler)
+        self.stream_dispatch.map("/eos/out/notify/cue/*", self.notify_filter_handler)
         self.stream_dispatch.map("/eos/out/get/cue/*/*/*/list/*", self.get_cue_filter_handler)
         self.stream_dispatch.map("/eos/out/get/cue/1/count", self.get_cue_count_filter_handler)
         self.stream_dispatch.map("/eos/out/active/cue/1/*", self.active_cue_filter_handler)
@@ -466,9 +471,11 @@ class OSCCuelist:
         self.prog_var_total.set(len(self.cuelist))
         self.progress_bar.configure(maximum=len(self.cuelist))
 
+        self.cuelist_tree.focus_set()
+
         if self.follow:
             self.tasks.append(self.loop.create_task(self.send_osc("/eos/reset", None)))
-    
+        
     async def send_osc(self, address, args):
         client = SimpleUDPClient(self.ip_address, self.tx_port)
         await asyncio.sleep(self.interval)
@@ -495,9 +502,14 @@ class OSCCuelist:
     def notify_filter_handler(self, address, *args):
         if self.active:
             self.add_output_text(f"{address}: {args}")
+            if len(self.cuelist) > 0:
+                args = list(args)
+                index = args[0]
+                cues = args[1:]
+                print(cues)
     
     def get_cue_filter_handler(self, address, *args):
-        if self.active:
+        if self.active & self.building:
             address_parse = address.split("/eos/out/get/cue/")
             address_parse = address_parse[1].split("/list/")
             cue_data = address_parse[0].split("/")
@@ -513,8 +525,8 @@ class OSCCuelist:
                 print(cuepart)
                 cue = self.cuelist[cue_num]
                 cue.add_part(cuepart.part_index, cuepart)
-            if self.building:
-                self.counter += 1
+            
+            self.counter += 1
 
     def get_cue_count_filter_handler(self, address, *args):
         if self.active:
