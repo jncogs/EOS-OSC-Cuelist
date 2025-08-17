@@ -28,7 +28,8 @@ class OSCCommandLine:
     def __init__(self, root):
         self.active = False
         self.gui = True
-        self.ip_address = "127.0.0.1"
+        self.rx_ip_address = "127.0.0.1"
+        self.tx_ip_address = "127.0.0.1"
         self.rx_port = 8001
         self.tx_port = 8000
         self.interval = 1 / 20
@@ -99,21 +100,26 @@ class OSCCommandLine:
         self.settings_frame.grid_columnconfigure(0, weight=1)
         self.entry_frame.grid_columnconfigure(1, weight=1)
 
-        self.ip_label = tk.Label(self.entry_frame, text="IP Address: ", fg="ghost white", bg="gray7")
+        self.rx_ip_label = tk.Label(self.entry_frame, text="Machine IP Address: ", fg="ghost white", bg="gray7")
+        self.tx_ip_label = tk.Label(self.entry_frame, text="Console IP Address", fg="ghost white", bg="gray7")
         self.rx_port_label = tk.Label(self.entry_frame, text="RX Port: ", fg="ghost white", bg="gray7")
         self.tx_port_label = tk.Label(self.entry_frame, text="TX Port: ", fg="ghost white", bg="gray7")
-        self.ip_entry = tk.Entry(self.entry_frame, width=16, bg="gray10", fg="ghost white", disabledbackground="gray7", disabledforeground="dim gray", insertbackground="gray")
+        self.rx_ip_entry = tk.Entry(self.entry_frame, width=16, bg="gray10", fg="ghost white", disabledbackground="gray7", disabledforeground="dim gray", insertbackground="gray")
+        self.tx_ip_entry = tk.Entry(self.entry_frame, width=16, bg="gray10", fg="ghost white", disabledbackground="gray7", disabledforeground="dim gray", insertbackground="gray")
         self.rx_port_entry = tk.Entry(self.entry_frame, width=16, bg="gray10", fg="ghost white", disabledbackground="gray7", disabledforeground="dim gray", insertbackground="gray")
         self.tx_port_entry = tk.Entry(self.entry_frame, width=16, bg="gray10", fg="ghost white", disabledbackground="gray7", disabledforeground="dim gray", insertbackground="gray")
-        self.ip_entry.insert(0, self.ip_address)
+        self.rx_ip_entry.insert(0, self.rx_ip_address)
+        self.tx_ip_entry.insert(0, self.tx_ip_address)
         self.rx_port_entry.insert(0, self.rx_port)
         self.tx_port_entry.insert(0, self.tx_port)
-        self.ip_label.grid(row=0, column=0, padx=5, sticky=tk.E)
-        self.rx_port_label.grid(row=1, column=0, padx=5, pady=5, sticky=tk.E)
-        self.tx_port_label.grid(row=2, column=0, padx=5, sticky=tk.E)
-        self.ip_entry.grid(row=0, column=1, padx=5, sticky=tk.W + tk.E)
-        self.rx_port_entry.grid(row=1, column=1, padx=5, sticky=tk.W + tk.E)
-        self.tx_port_entry.grid(row=2, column=1, padx=5, sticky=tk.W + tk.E)
+        self.rx_ip_label.grid(row=0, column=0, padx=5, sticky=tk.E)
+        self.tx_ip_label.grid(row=1, column=0, padx=5, sticky=tk.E)
+        self.rx_port_label.grid(row=2, column=0, padx=5, pady=5, sticky=tk.E)
+        self.tx_port_label.grid(row=3, column=0, padx=5, sticky=tk.E)
+        self.rx_ip_entry.grid(row=0, column=1, padx=5, sticky=tk.W + tk.E)
+        self.tx_ip_entry.grid(row=1, column=1, padx=5, sticky=tk.W + tk.E)
+        self.rx_port_entry.grid(row=2, column=1, padx=5, sticky=tk.W + tk.E)
+        self.tx_port_entry.grid(row=3, column=1, padx=5, sticky=tk.W + tk.E)
 
         self.connect_button = tk.Button(self.settings_frame, text="Connect", command=self.toggle_connect, default=tk.ACTIVE, relief="groove", fg="ghost white", bg="gray7", width=12, height=2)
         self.connect_button.grid(row=1, column=0, padx=5, pady=5, sticky=tk.E + tk.W)
@@ -127,23 +133,26 @@ class OSCCommandLine:
             self.stream_window.configure(state="disabled")
             self.output_window.configure(fg="dim gray")
             self.connect_button.configure(relief="groove", bg="gray7")
-            self.ip_entry.configure(state=tk.NORMAL)
+            self.rx_ip_entry.configure(state=tk.NORMAL)
+            self.tx_ip_entry.configure(state=tk.NORMAL)
             self.rx_port_entry.configure(state=tk.NORMAL)
             self.tx_port_entry.configure(state=tk.NORMAL)
             self.command_entry.delete(0, tk.END)
             self.command_entry.configure(style="disable.TCombobox")
         else:
             try:
-                self.ip_address = self.ip_entry.get()
+                self.rx_ip_address = self.rx_ip_entry.get()
+                self.tx_ip_address = self.tx_ip_entry.get()
                 self.rx_port = int(self.rx_port_entry.get())
                 self.tx_port = int(self.tx_port_entry.get())
                 self.active = True
                 self.stream_window.configure(state="normal", fg="light gray")
-                self.stream_window.insert(tk.INSERT, f"Starting Stream on {self.ip_address}: {self.rx_port}...\n")
+                self.stream_window.insert(tk.INSERT, f"Starting Stream on {self.rx_ip_address}: {self.rx_port}...\n")
                 self.stream_window.configure(state="disabled")
                 self.output_window.configure(fg="light gray")
                 self.connect_button.configure(relief="sunken", bg="dodger blue")
-                self.ip_entry.configure(state=tk.DISABLED)
+                self.rx_ip_entry.configure(state=tk.DISABLED)
+                self.tx_ip_entry.configure(state=tk.DISABLED)
                 self.rx_port_entry.configure(state=tk.DISABLED)
                 self.tx_port_entry.configure(state=tk.DISABLED)
                 self.command_entry.configure(style="active.TCombobox")
@@ -199,9 +208,9 @@ class OSCCommandLine:
                             args[i] = arg_value
             else:
                 args = None
-            print(f"Sending on {self.ip_address}: {self.tx_port}: {address} | {args}")
+            print(f"Sending on {self.tx_ip_address}: {self.tx_port}: {address} | {args}")
             self.add_stream_text(f"TX {address}: {args}")
-            client = SimpleUDPClient(self.ip_address, self.tx_port)
+            client = SimpleUDPClient(self.tx_ip_address, self.tx_port)
             client.send_message(address, args)
 
         self.command_entry.delete(0, tk.END)
@@ -222,8 +231,8 @@ class OSCCommandLine:
             await asyncio.sleep(self.interval)
     
     async def init_main(self):
-        print(f"Listening on {self.ip_address}: {self.rx_port}")
-        server = AsyncIOOSCUDPServer((self.ip_address, self.rx_port), self.stream_dispatch, asyncio.get_event_loop())
+        print(f"Listening on {self.rx_ip_address}: {self.rx_port}")
+        server = AsyncIOOSCUDPServer((self.rx_ip_address, self.rx_port), self.stream_dispatch, asyncio.get_event_loop())
         transport, stream_protocol = await server.create_serve_endpoint()
         
         await self.stream_loop()

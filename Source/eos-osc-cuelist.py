@@ -1,7 +1,7 @@
 """
 File: eos-osc-cuelist.py
 Author: Jesse Cogswell
-Date Created: 8/11/2025
+Date Created: 8/16/2025
 Version 1.0.0
 Revisions:
 
@@ -13,10 +13,20 @@ from pythonosc.osc_server import AsyncIOOSCUDPServer
 from pythonosc.dispatcher import Dispatcher
 from pythonosc.udp_client import SimpleUDPClient
 import asyncio
+import socket
 import tkinter as tk
 from tkinter import scrolledtext, ttk
-from cue import Cue
+from cue import Cue, CueChange
 from cuepart import CuePart
+from time import sleep
+
+def get_machine_ip(index):
+    hostname = socket.gethostname()
+    ips = socket.gethostbyname_ex(hostname)[2]
+    try:
+        return ips[index]
+    except:
+        return "127.0.0.1"
 
 async def main():
     loop = asyncio.get_event_loop()
@@ -26,6 +36,10 @@ async def main():
     root.bind("<Alt-g>", lambda event: command_line.get_cues())
     root.bind("<Alt-f>", lambda event: command_line.toggle_follow())
     root.bind("<Alt-s>", lambda event: command_line.toggle_subscribe())
+    root.bind("<Alt-a>", lambda event: command_line.enter_select_rx_ip())
+    root.bind("<Alt-d>", lambda event: command_line.enter_select_tx_ip())
+    root.bind("<Alt-r>", lambda event: command_line.enter_select_rx_port())
+    root.bind("<Alt-t>", lambda event: command_line.enter_select_tx_port())
 
     task1 = command_line.loop.create_task(command_line.tk_loop())
     command_line.tasks.append(task1)
@@ -36,23 +50,29 @@ class OSCCuelist:
         self.root = root
         self.active = False
         self.gui = True
+        self.stream = False
         self.subscribe = False
         self.building = False
+        self.query = False
         self.follow = False
-        self.ip_address = "127.0.0.1"
+        self.console = False
+        self.rx_ip_address = get_machine_ip(0)
+        self.tx_ip_address = "127.0.0.1"
         self.rx_port = 8001
         self.tx_port = 8000
-        self.interval = 1 / 20
+        self.interval = 1 / 200
         self.loop = asyncio.get_running_loop()
         self.tasks = []
         self.last_command = ""
         self.command_values = []
         self.num_cues = 0
         self.cuelist = {}
+        self.cuelist_title = "Cuelist 1"
         self.active_cue = -1
         self.counter = 0
         self.prog_var_active = tk.StringVar()
         self.prog_var_total = tk.StringVar()
+        self.cue_change = {}
 
         # Setup root frame
         self.root.title("Eos OSC Cuelist")
@@ -86,7 +106,11 @@ class OSCCuelist:
         self.stream_dispatch.map("/eos/out/notify/cue/*", self.notify_filter_handler)
         self.stream_dispatch.map("/eos/out/get/cue/*/*/*/list/*", self.get_cue_filter_handler)
         self.stream_dispatch.map("/eos/out/get/cue/1/count", self.get_cue_count_filter_handler)
+        self.stream_dispatch.map("/eos/out/get/cuelist/1/*", self.get_cuelist_filter_handler)
         self.stream_dispatch.map("/eos/out/active/cue/1/*", self.active_cue_filter_handler)
+        self.stream_dispatch.map("/eos/out/get/cue/1/*", self.get_cue_query_filter_handler)
+        self.stream_dispatch.map("/eos/out/get/version", self.get_version_filter_handler)
+
     
     def create_widgets(self):
         # Create main frames
@@ -97,7 +121,7 @@ class OSCCuelist:
         self.output_frame = tk.LabelFrame(self.left_frame, height=200, width=400, relief="ridge", text="Eos Output", bg="gray7", fg="ghost white")
         self.output_window = scrolledtext.ScrolledText(self.output_frame, bg="gray10", fg="light gray", height=8, width=100, relief="groove", borderwidth=2, state="disabled")
         self.command_frame = tk.Frame(self.left_frame, bg="gray7")
-        self.cuelist_frame = tk.LabelFrame(self.left_frame, height=1000, width=400, relief="ridge", text="Cuelist 1", bg="gray7", fg="ghost white")
+        self.cuelist_frame = tk.LabelFrame(self.left_frame, height=1000, width=400, relief="ridge", text=self.cuelist_title, bg="gray7", fg="ghost white")
         self.cuelist_tree = ttk.Treeview(self.cuelist_frame, columns=("Int Up", "Int Down", "Dur", "B", "Label"), height=20, selectmode="browse", show="tree headings", style="disable.Treeview")
         self.setup_tree_columns()
         self.progress_bar_frame = tk.Frame(self.left_frame, bg="gray7")
@@ -132,15 +156,22 @@ class OSCCuelist:
         self.entry_frame = tk.Frame(self.settings_frame, bg="gray7")
 
         # Create entry frame widgets
-        self.ip_label = tk.Label(self.entry_frame, text="IP Address: ", fg="ghost white", bg="gray7")
+        self.rx_ip_label = tk.Label(self.entry_frame, text="Machine IP Address: ", fg="ghost white", bg="gray7")
+        self.tx_ip_label = tk.Label(self.entry_frame, text="Console IP Address: ", fg="ghost white", bg="gray7")
         self.rx_port_label = tk.Label(self.entry_frame, text="RX Port: ", fg="ghost white", bg="gray7", takefocus=False)
         self.tx_port_label = tk.Label(self.entry_frame, text="TX Port: ", fg="ghost white", bg="gray7", takefocus=False)
-        self.ip_entry = tk.Entry(self.entry_frame, width=16, bg="gray10", fg="ghost white", disabledbackground="gray7", disabledforeground="dim gray", insertbackground="gray")
+        self.rx_ip_entry = tk.Entry(self.entry_frame, width=16, bg="gray10", fg="ghost white", disabledbackground="gray7", disabledforeground="dim gray", insertbackground="gray")
+        self.tx_ip_entry = tk.Entry(self.entry_frame, width=16, bg="gray10", fg="ghost white", disabledbackground="gray7", disabledforeground="dim gray", insertbackground="gray")
         self.rx_port_entry = tk.Entry(self.entry_frame, width=16, bg="gray10", fg="ghost white", disabledbackground="gray7", disabledforeground="dim gray", insertbackground="gray")
         self.tx_port_entry = tk.Entry(self.entry_frame, width=16, bg="gray10", fg="ghost white", disabledbackground="gray7", disabledforeground="dim gray", insertbackground="gray")
-        self.ip_entry.insert(0, self.ip_address)
+        self.rx_ip_entry.insert(0, self.rx_ip_address)
+        self.tx_ip_entry.insert(0, self.tx_ip_address)
         self.rx_port_entry.insert(0, self.rx_port)
         self.tx_port_entry.insert(0, self.tx_port)
+        self.rx_ip_entry.bind("<Return>", lambda event: self.toggle_connect())
+        self.tx_ip_entry.bind("<Return>", lambda event: self.toggle_connect())
+        self.rx_port_entry.bind("<Return>", lambda event: self.toggle_connect())
+        self.tx_port_entry.bind("<Return>", lambda event: self.toggle_connect())
 
         # Create connect button
         self.connect_button = tk.Button(self.settings_frame, text="Connect", command=self.toggle_connect, default=tk.ACTIVE, relief="groove", fg="ghost white", bg="gray7", width=12, height=2)
@@ -196,12 +227,14 @@ class OSCCuelist:
         self.entry_frame.grid_columnconfigure(1, weight=1)
 
         # Grid entry frame widgets
-        self.ip_label.grid(row=0, column=0, padx=5, sticky=tk.E)
-        self.rx_port_label.grid(row=1, column=0, padx=5, pady=5, sticky=tk.E)
-        self.tx_port_label.grid(row=2, column=0, padx=5, sticky=tk.E)
-        self.ip_entry.grid(row=0, column=1, padx=5, sticky=tk.W + tk.E)
-        self.rx_port_entry.grid(row=1, column=1, padx=5, sticky=tk.W + tk.E)
-        self.tx_port_entry.grid(row=2, column=1, padx=5, sticky=tk.W + tk.E)
+        self.rx_ip_label.grid(row=0, column=0, padx=5, sticky=tk.E)
+        self.tx_ip_label.grid(row=1, column=0, padx=5, sticky=tk.E)
+        self.rx_port_label.grid(row=2, column=0, padx=5, pady=5, sticky=tk.E)
+        self.tx_port_label.grid(row=3, column=0, padx=5, sticky=tk.E)
+        self.rx_ip_entry.grid(row=0, column=1, padx=5, sticky=tk.W + tk.E)
+        self.tx_ip_entry.grid(row=1, column=1, padx=5, sticky=tk.W + tk.E)
+        self.rx_port_entry.grid(row=2, column=1, padx=5, sticky=tk.W + tk.E)
+        self.tx_port_entry.grid(row=3, column=1, padx=5, sticky=tk.W + tk.E)
 
         # Grid connect button
         self.connect_button.grid(row=1, column=0, padx=5, pady=5, sticky=tk.E + tk.W)
@@ -221,6 +254,9 @@ class OSCCuelist:
         self.cuelist_tree.heading("B", text="B")
         self.cuelist_tree.heading("Label", text="Label")
 
+        self.cuelist_tree.tag_configure("oddrow", background="gray5")
+        self.cuelist_tree.tag_configure("scene", background="dark green")
+
         scrollbar = tk.Scrollbar(self.cuelist_frame, orient="vertical", command=self.cuelist_tree.yview)
         self.cuelist_tree.configure(yscrollcommand=scrollbar.set)
         scrollbar.grid(row=0, column=1, padx=5, pady=5, sticky=tk.N + tk.S)
@@ -236,8 +272,24 @@ class OSCCuelist:
         address = f"/eos/get/cue/1/index/{index}"
         args = []
         self.add_stream_text(f"TX {address}: {args}")
-        client = SimpleUDPClient(self.ip_address, self.tx_port)
+        client = SimpleUDPClient(self.tx_ip_address, self.tx_port)
         client.send_message(address, args)
+
+    def enter_select_rx_ip(self):
+        self.rx_ip_entry.focus_set()
+        self.rx_ip_entry.select_range(0, tk.END)
+    
+    def enter_select_tx_ip(self):
+        self.tx_ip_entry.focus_set()
+        self.tx_ip_entry.select_range(0, tk.END)
+    
+    def enter_select_rx_port(self):
+        self.rx_port_entry.focus_set()
+        self.rx_port_entry.select_range(0, tk.END)
+    
+    def enter_select_tx_port(self):
+        self.tx_port_entry.focus_set()
+        self.tx_port_entry.select_range(0, tk.END)
 
     def toggle_subscribe(self):
         if self.active:
@@ -259,7 +311,7 @@ class OSCCuelist:
         if self.follow:
             self.follow = False
             self.follow_button.configure(relief="groove", bg="gray7")
-            self.progress_bar.configure(style="disable.Horizontal.TProgressbar")
+            self.progress_bar.configure(style="disable.Horizontal.TProgressbar", value=0)
             self.cuelist_tree.configure(selectmode="browse")
             self.progress_label_active.configure(fg="dim gray")
             self.progress_label_divider.configure(fg="dim gray")
@@ -287,7 +339,8 @@ class OSCCuelist:
             self.stream_window.configure(state="disabled")
             self.output_window.configure(fg="dim gray")
             self.connect_button.configure(relief="groove", bg="gray7")
-            self.ip_entry.configure(state=tk.NORMAL)
+            self.rx_ip_entry.configure(state=tk.NORMAL)
+            self.tx_ip_entry.configure(state=tk.NORMAL)
             self.rx_port_entry.configure(state=tk.NORMAL)
             self.tx_port_entry.configure(state=tk.NORMAL)
             self.command_entry.delete(0, tk.END)
@@ -300,40 +353,49 @@ class OSCCuelist:
             self.progress_label_total.configure(fg="dim gray")
         else:
             try:
-                self.ip_address = self.ip_entry.get()
+                self.rx_ip_address = self.rx_ip_entry.get()
+                self.tx_ip_address = self.tx_ip_entry.get()
                 self.rx_port = int(self.rx_port_entry.get())
                 self.tx_port = int(self.tx_port_entry.get())
-                self.active = True
-                self.stream_window.configure(state="normal", fg="light gray")
-                self.stream_window.insert(tk.INSERT, f"Starting Stream on {self.ip_address}: {self.rx_port}...\n")
-                self.stream_window.configure(state="disabled")
-                self.output_window.configure(fg="light gray")
-                self.connect_button.configure(relief="sunken", bg="dodger blue")
-                self.ip_entry.configure(state=tk.DISABLED)
-                self.rx_port_entry.configure(state=tk.DISABLED)
-                self.tx_port_entry.configure(state=tk.DISABLED)
-                self.command_entry.configure(style="active.TCombobox")
-                self.get_cues_button.configure(state="active")
-                self.get_cues_button.focus_set()
-
+                
+                self.stream = True
                 self.tasks.append(self.loop.create_task(self.init_main()))
+                self.tasks.append(self.loop.create_task(self.check_activation()))
+                #self.tasks.append(self.loop.create_task(self.send_osc("/eos/get/version", None)))
+                #self.active = True
 
-                if self.follow:
-                    self.cuelist_tree.configure(style="follow.Treeview")
-                    self.tasks.append(self.loop.create_task(self.send_osc("/eos/reset", None)))
-                    self.progress_bar.configure(style="active.Horizontal.TProgressbar")
-                    self.progress_label_active.configure(fg="ghost white")
-                    self.progress_label_divider.configure(fg="ghost white")
-                    self.progress_label_total.configure(fg="ghost white")
-                else:
-                    self.cuelist_tree.configure(style="active.Treeview")
-                    self.tasks.append(self.loop.create_task(self.send_osc("/eos/get/version", None)))
+                '''if self.active:
+                    self.stream_window.configure(state="normal", fg="light gray")
+                    self.stream_window.insert(tk.INSERT, f"Starting Stream on {self.rx_ip_address}: {self.rx_port}...\n")
+                    self.stream_window.configure(state="disabled")
+                    self.output_window.configure(fg="light gray")
+                    self.connect_button.configure(relief="sunken", bg="dodger blue")
+                    self.rx_ip_entry.configure(state=tk.DISABLED)
+                    self.tx_ip_entry.configure(state=tk.DISABLED)
+                    self.rx_port_entry.configure(state=tk.DISABLED)
+                    self.tx_port_entry.configure(state=tk.DISABLED)
+                    self.command_entry.configure(style="active.TCombobox")
+                    self.get_cues_button.configure(state="active")
+                    self.get_cues_button.focus_set()
+
+                    if self.follow:
+                        self.cuelist_tree.configure(style="follow.Treeview")
+                        self.tasks.append(self.loop.create_task(self.send_osc("/eos/reset", None)))
+                        self.progress_bar.configure(style="active.Horizontal.TProgressbar")
+                        self.progress_label_active.configure(fg="ghost white")
+                        self.progress_label_divider.configure(fg="ghost white")
+                        self.progress_label_total.configure(fg="ghost white")
+                    else:
+                        self.cuelist_tree.configure(style="active.Treeview")
+                        #self.tasks.append(self.loop.create_task(self.send_osc("/eos/get/version", None)))'''
             except:
                 pass
         
         self.stream_window.see("end")
     
     def populate_treeview(self, cuelist):
+        selected = self.cuelist_tree.selection()
+        
         for item in self.cuelist_tree.get_children():
             self.cuelist_tree.delete(item)
         
@@ -351,7 +413,9 @@ class OSCCuelist:
                 int_up = 0
             if int_down <= 0:
                 int_down = int_up
-            
+            if data.scene != "":
+                scene = self.cuelist_tree.insert("", tk.END, values=("", "", "", "", data.scene))
+                self.cuelist_tree.item(scene, tag="scene")
             self.cuelist_tree.insert("", tk.END, iid=cue_num, text='%g'%(float(cue_num)), values=('%g'%(float(int_up / 1000)),
                                                                                                            '%g'%(float(int_down / 1000)),
                                                                                                            '%g'%(float(cue_dur / 1000)),
@@ -383,7 +447,8 @@ class OSCCuelist:
                         self.cuelist_tree.item(f"{cue_num}: {part_num}", tags="oddrow")
             odd = not odd
 
-        self.cuelist_tree.tag_configure("oddrow", background="gray5")
+        if len(selected) > 0:
+            self.cuelist_tree.selection_set(selected[0])
 
     def add_stream_text(self, text):
         self.stream_window.configure(state="normal")
@@ -436,6 +501,7 @@ class OSCCuelist:
     
     def close_window(self):
         self.gui = False
+        self.self = False
         self.active = False
         print("Closing Eos OSC Cuelist")
 
@@ -446,7 +512,7 @@ class OSCCuelist:
             await asyncio.sleep(self.interval)
     
     async def stream_loop(self):
-        while self.active:
+        while self.stream:
             await asyncio.sleep(self.interval)
     
     async def build_list(self):
@@ -455,36 +521,100 @@ class OSCCuelist:
 
         while self.building:
             await asyncio.sleep(self.interval)
-            if self.num_cues > 0:
-                self.building = False
         
         self.building = True
-        for i in range(self.num_cues):
-            self.get_cue(i)
-        
+        self.tasks.append(self.loop.create_task(self.send_osc("/eos/get/cuelist/1", None)))
         while self.building:
             await asyncio.sleep(self.interval)
-            if self.counter == self.num_cues:
-                self.building = False
+        self.cuelist_frame.configure(text=self.cuelist_title)
+        
+        self.prog_var_total.set(self.num_cues)
+        self.progress_bar.configure(maximum=self.num_cues, style="active.Horizontal.TProgressbar")
+        
+        for i in range(self.num_cues):
+            self.building = True
+            self.get_cue(i)
+            while self.building:
+                await asyncio.sleep(self.interval)
 
         self.populate_treeview(self.cuelist)
+        
         self.prog_var_total.set(len(self.cuelist))
-        self.progress_bar.configure(maximum=len(self.cuelist))
+        self.prog_var_active.set(0)
+        self.progress_bar.configure(maximum=len(self.cuelist), value=0)
 
         self.cuelist_tree.focus_set()
 
         if self.follow:
             self.tasks.append(self.loop.create_task(self.send_osc("/eos/reset", None)))
+    
+    async def process_changes(self, cues):
+        self.cue_change = {}
+        for cue in cues:
+            self.cue_change[cue] = (None, CueChange.NONE)
+            self.query = True
+            self.tasks.append(self.loop.create_task(self.send_osc(f"/eos/get/cue/1/{cue}", None)))
+            while self.query:
+                await asyncio.sleep(self.interval)
+        
+        for change in self.cue_change.items():
+            cue_num = change[0]
+            cue_obj, change_type = change[1]
+            match(change_type):
+                case CueChange.ADD:
+                    self.cuelist[cue_num] = cue_obj
+                case CueChange.DELETE:
+                    del self.cuelist[cue_num]
+                case CueChange.UPDATE:
+                    self.cuelist[cue_num] = cue_obj
+        
+        self.cuelist = dict(sorted(self.cuelist.items()))
+        self.populate_treeview(self.cuelist)
+
         
     async def send_osc(self, address, args):
-        client = SimpleUDPClient(self.ip_address, self.tx_port)
+        client = SimpleUDPClient(self.tx_ip_address, self.tx_port)
         await asyncio.sleep(self.interval)
         self.add_stream_text(f"TX {address}: {args}")
         client.send_message(address, args)
     
+    async def check_activation(self):
+        client = SimpleUDPClient(self.tx_ip_address, self.tx_port)
+        address = "/eos/get/version"
+        args = None
+        self.add_stream_text(f"TX {address}: {args}")
+        client.send_message(address, args)
+
+        for i in range(10):
+            await asyncio.sleep(self.interval)
+            if self.active:
+                self.stream_window.configure(state="normal", fg="light gray")
+                self.stream_window.insert(tk.INSERT, f"Starting Stream on {self.rx_ip_address}: {self.rx_port}...\n")
+                self.stream_window.configure(state="disabled")
+                self.output_window.configure(fg="light gray")
+                self.connect_button.configure(relief="sunken", bg="dodger blue")
+                self.rx_ip_entry.configure(state=tk.DISABLED)
+                self.tx_ip_entry.configure(state=tk.DISABLED)
+                self.rx_port_entry.configure(state=tk.DISABLED)
+                self.tx_port_entry.configure(state=tk.DISABLED)
+                self.command_entry.configure(style="active.TCombobox")
+                self.get_cues_button.configure(state="active")
+                self.get_cues_button.focus_set()
+
+                if self.follow:
+                    self.cuelist_tree.configure(style="follow.Treeview")
+                    self.tasks.append(self.loop.create_task(self.send_osc("/eos/reset", None)))
+                    self.progress_bar.configure(style="active.Horizontal.TProgressbar")
+                    self.progress_label_active.configure(fg="ghost white")
+                    self.progress_label_divider.configure(fg="ghost white")
+                    self.progress_label_total.configure(fg="ghost white")
+                else:
+                    self.cuelist_tree.configure(style="active.Treeview")
+                break
+    
     async def init_main(self):
-        print(f"Listening on {self.ip_address}: {self.rx_port}")
-        server = AsyncIOOSCUDPServer((self.ip_address, self.rx_port), self.stream_dispatch, asyncio.get_event_loop())
+        print(f"Listening on {self.rx_ip_address}: {self.rx_port}")
+        server = AsyncIOOSCUDPServer((self.rx_ip_address, self.rx_port), self.stream_dispatch, asyncio.get_event_loop())
         transport, stream_protocol = await server.create_serve_endpoint()
         
         await self.stream_loop()
@@ -506,7 +636,20 @@ class OSCCuelist:
                 args = list(args)
                 index = args[0]
                 cues = args[1:]
-                print(cues)
+                
+                for i in range(len(cues)):
+                    if isinstance(cues[i], str):
+                        if "-" in cues[i]:
+                            temp = cues.pop(i)
+                            start, end = temp.split("-")
+                            start = int(start)
+                            end = int(end)
+                            for j in range(start, end + 1):
+                                cues.append(float(j))
+
+                cues = list(map(float, cues))
+                cues.sort()
+                self.tasks.append(self.loop.create_task(self.process_changes(cues)))
     
     def get_cue_filter_handler(self, address, *args):
         if self.active & self.building:
@@ -527,11 +670,50 @@ class OSCCuelist:
                 cue.add_part(cuepart.part_index, cuepart)
             
             self.counter += 1
+            self.prog_var_active.set(self.counter)
+            self.progress_bar.configure(value=self.counter)
+            self.building = False
+    
+    def get_cue_query_filter_handler(self, address, *args):
+        if self.query and ("/links/" not in address and "/fx/" not in address and "/actions/" not in address):
+            address_parse = address.split("/eos/out/get/cue/")
+            address_parse = address_parse[1].split("/list/")
+            cue_data = address_parse[0].split("/")
+            cue_num = float(cue_data[1])
+            if not args:
+                self.cue_change[cue_num] = (None, CueChange.DELETE)
+                self.query = False
+                return
+            part_num = int(cue_data[2])
+            if part_num == 0:
+                cue = Cue(cue_num, args)
+                if cue_num in self.cuelist:
+                    self.cue_change[cue_num] = (cue, CueChange.UPDATE)
+                else:
+                    self.cue_change[cue_num] = (cue, CueChange.ADD)
+            else:
+                cuepart = CuePart(cue_num, part_num, args)
+                cue = self.cue_change[cue_num][0]
+                self.cue_change[cue_num][0].add_part(cuepart.part_index, cuepart)
+                if cuepart.part_index + 1 == cue.part_count:
+                    self.query = False
+            
+            if cue.part_count == 0:
+                self.query = False
 
     def get_cue_count_filter_handler(self, address, *args):
         if self.active:
             self.add_output_text(f"{address}: {args}")
             self.num_cues = args[0]
+        self.building = False
+    
+    def get_cuelist_filter_handler(self, address, *args):
+        if self.active:
+            try:
+                self.cuelist_title = args[2]
+            except:
+                pass
+        self.building = False
     
     def active_cue_filter_handler(self, address, *args):
         if self.active & self.follow:
@@ -541,11 +723,18 @@ class OSCCuelist:
             try:
                 self.cuelist_tree.selection_set(float(self.active_cue))
                 value = self.cuelist[float(self.active_cue)].index + 1
-                self.cuelist_tree.yview(value - 5)
                 self.prog_var_active.set(value)
                 self.progress_bar.configure(value=value)
+                top_index = self.cuelist_tree.index(float(self.active_cue)) - 4
+                self.cuelist_tree.yview_moveto(top_index / len(self.cuelist_tree.get_children()))
             except:
                 pass
+    
+    def get_version_filter_handler(self, address, *args):
+        if not self.active:
+            self.add_stream_text(f"RX {address}: {args}")
+            self.add_output_text(f"{address}: {args}")
+            self.active = True
             
 if __name__ == "__main__":
     asyncio.run(main())

@@ -8,6 +8,14 @@ Revisions:
 Description:
 Class definition of a Cue object'''
 
+from enum import Enum
+
+class CueChange(Enum):
+    NONE = 0
+    ADD = 1
+    DELETE = 2
+    UPDATE = 3
+
 class Cue:
     def __init__(self, cue_num, args):
         self.num = cue_num
