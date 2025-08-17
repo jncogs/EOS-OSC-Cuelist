@@ -43,7 +43,7 @@ async def main():
     root.bind("<Alt-t>", lambda event: command_line.enter_select_tx_port())
 
     task1 = command_line.loop.create_task(command_line.tk_loop())
-    command_line.tasks.append(task1)
+    #command_line.tasks.append(task1)
     await task1
 
 class OSCCuelist:
@@ -64,7 +64,6 @@ class OSCCuelist:
         self.interval = 1 / 200
         self.loop = asyncio.get_running_loop()
         self.client = None
-        self.tasks = []
         self.last_command = ""
         self.command_values = []
         self.num_cues = 0
@@ -324,7 +323,7 @@ class OSCCuelist:
             else:
                 args = None
             
-            self.tasks.append(self.loop.create_task(self.send_osc(address, args)))
+            self.loop.create_task(self.send_osc(address, args))
 
         self.command_entry.delete(0, tk.END)
 
@@ -357,8 +356,8 @@ class OSCCuelist:
             self.tx_port = int(self.tx_port_entry.get())
             
             self.stream = True
-            self.tasks.append(self.loop.create_task(self.init_main()))
-            self.tasks.append(self.loop.create_task(self.check_connection()))
+            self.loop.create_task(self.init_main())
+            self.loop.create_task(self.check_connection())
         
         self.stream_window.see("end")
 
@@ -366,7 +365,7 @@ class OSCCuelist:
         """If connection is active, regenerates the full cue list from Eos."""
         if self.active:
             self.cuelist = {}
-            self.tasks.append(self.loop.create_task(self.build_list()))
+            self.loop.create_task(self.build_list())
     
     def toggle_follow(self):
         """Toggles Treeview mode and button state and pulls currently active cue."""
@@ -387,7 +386,7 @@ class OSCCuelist:
             self.follow_button.configure(relief="sunken", bg = "dodger blue")
             if self.active:
                 self.progress_bar.configure(style="active.Horizontal.TProgressbar")
-                self.tasks.append(self.loop.create_task(self.send_osc("/eos/reset", None)))
+                self.loop.create_task(self.send_osc("/eos/reset", None))
                 self.cuelist_tree.configure(selectmode="none", style="follow.Treeview")
                 self.progress_label_active.configure(fg="ghost white")
                 self.progress_label_divider.configure(fg="ghost white")
@@ -408,7 +407,7 @@ class OSCCuelist:
                 self.subscribe_button.configure(relief="sunken", bg="dodger blue")
                 args.append(1)
             
-            self.tasks.append(self.loop.create_task(self.send_osc(address, args)))
+            self.loop.create_task(self.send_osc(address, args))
     
     # Treeview functions.
     def populate_treeview(self, cuelist):
@@ -516,14 +515,14 @@ class OSCCuelist:
         # Get number of cue objects from Eos.
         self.building = True
         self.num_cues = 0
-        self.tasks.append(self.loop.create_task(self.send_osc("/eos/get/cue/1/count", None)))
+        self.loop.create_task(self.send_osc("/eos/get/cue/1/count", None))
 
         while self.building:
             await asyncio.sleep(self.interval)
         
         # Get name of Cuelist 1 from Eos and set Treeview frame title.
         self.building = True
-        self.tasks.append(self.loop.create_task(self.send_osc("/eos/get/cuelist/1", None)))
+        self.loop.create_task(self.send_osc("/eos/get/cuelist/1", None))
         while self.building:
             await asyncio.sleep(self.interval)
         self.cuelist_frame.configure(text=self.cuelist_title)
@@ -551,7 +550,7 @@ class OSCCuelist:
         self.cuelist_tree.focus_set()
 
         if self.follow:
-            self.tasks.append(self.loop.create_task(self.send_osc("/eos/reset", None)))
+            self.loop.create_task(self.send_osc("/eos/reset", None))
     
     async def process_changes(self, cues):
         """Process list of cue changes from OSC Notify."""
@@ -559,7 +558,7 @@ class OSCCuelist:
         for cue in cues:
             self.cue_change[cue] = (None, CueChange.NONE)
             self.query = True
-            self.tasks.append(self.loop.create_task(self.send_osc(f"/eos/get/cue/1/{cue}", None)))
+            self.loop.create_task(self.send_osc(f"/eos/get/cue/1/{cue}", None))
             while self.query:
                 await asyncio.sleep(self.interval)
         
@@ -585,7 +584,8 @@ class OSCCuelist:
     
     async def check_connection(self):
         """Starts UDP client and checks connection to console by waiting for response to OSC Get Version command.
-        If connection established, switches widgets to 'Active' state
+        If connection established, switches widgets to 'Active' state.
+        If connection not established, sets self.stream flag to False to kill UDP server.
         """
         self.client = SimpleUDPClient(self.tx_ip_address, self.tx_port)
         address = "/eos/get/version"
@@ -611,7 +611,7 @@ class OSCCuelist:
 
                 if self.follow:
                     self.cuelist_tree.configure(style="follow.Treeview")
-                    self.tasks.append(self.loop.create_task(self.send_osc("/eos/reset", None)))
+                    self.loop.create_task(self.send_osc("/eos/reset", None))
                     self.progress_bar.configure(style="active.Horizontal.TProgressbar")
                     self.progress_label_active.configure(fg="ghost white")
                     self.progress_label_divider.configure(fg="ghost white")
@@ -619,6 +619,9 @@ class OSCCuelist:
                 else:
                     self.cuelist_tree.configure(style="active.Treeview")
                 break
+        
+        if not self.active:
+            self.stream = False
     
     async def init_main(self):
         """Starts UDP server and main stream event loop."""
@@ -664,7 +667,7 @@ class OSCCuelist:
 
                 cues = list(map(float, cues))
                 cues.sort()
-                self.tasks.append(self.loop.create_task(self.process_changes(cues)))
+                self.loop.create_task(self.process_changes(cues))
     
     def get_cue_filter_handler(self, address, *args):
         """Filter handler listening for /eos/out/get/cue/1/*/*/*/list/ OSC message and prints to output window.
