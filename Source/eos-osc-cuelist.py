@@ -4,6 +4,7 @@ Author: Jesse Cogswell
 Date Created: 8/16/2025
 Version 1.0.0
 Revisions:
+    8/18/2025   1.0.1   Fixed bug with Subscribe mode when adding or deleting cues, added /eos/reset anytime a cue is added or deleted
 
 Description:
 Opens a TKinter GUI allowing user to connect to an ETC Eos console with OSC using UDP and pull cue data and subscribe to an OSC stream
@@ -575,6 +576,11 @@ class OSCCuelist:
         
         self.cuelist = dict(sorted(self.cuelist.items()))
         self.populate_treeview(self.cuelist)
+        self.prog_var_total.set(len(self.cuelist))
+        self.progress_bar.configure(maximum=len(self.cuelist))
+
+        if self.follow:
+            self.loop.create_task(self.send_osc("/eos/reset", None))
 
     async def send_osc(self, address, args):
         """Sends given address string and args list to OSC client"""

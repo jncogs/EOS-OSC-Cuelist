@@ -2,7 +2,7 @@
 
 ## Version
 
-1.0.0 - 8/17/2025
+1.0.1 - 8/18/2025
 
 ## Description
 
@@ -119,6 +119,7 @@ This application was written as a quick way to visualize receiving OSC messages 
 | Date | Version | Note |
 | :--: | :--: | :--- |
 | 08/17/2025 | 1.0.0 | Initial Release |
+| 08/18/2025 | 1.0.1 | Fixed bug with cue total not updating and follow not advancing when Subscribed |
 
 ## Future Features
 
