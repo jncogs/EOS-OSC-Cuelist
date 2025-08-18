@@ -112,6 +112,8 @@ Running the **[osc_stream_viewer.bat](osc_stream_viewer.bat)** script will autom
 
 This application was written as a quick way to visualize receiving OSC messages from a console. Like the **Eos OSC Command Line** application, this application is provided _as-is_ and will likely not be updated in the future.
 
+![OSC Stream Viewer Dialog](images/osc-stream-viewer-dialog.jpg)
+
 ## Release Notes
 
 | Date | Version | Note |
