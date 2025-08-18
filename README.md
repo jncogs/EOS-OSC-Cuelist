@@ -123,6 +123,7 @@ This application was written as a quick way to visualize receiving OSC messages 
 
 ## Future Features
 
+- [ ] Change **Machine IP Address** entry to a Combobox containing all detected active IP addresses.
 - [ ] Add option for TCP connection.
 - [ ] Add button to toggle Cue Parts expanded/collapsed
 - [ ] Add button to show/hide Cue Scene Labels
